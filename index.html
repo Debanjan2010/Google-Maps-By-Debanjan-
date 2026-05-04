@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>World Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; overflow: hidden; }
+  #map { width: 100vw; height: 100vh; z-index: 1; }
+
+  /* Search */
+  .search-wrap {
+    position: absolute; top: 16px; left: 16px; z-index: 1000;
+    width: 380px; max-width: calc(100vw - 32px);
+  }
+  .search-box {
+    display: flex; align-items: center; gap: 8px;
+    background: white; border-radius: 8px; padding: 10px 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15); transition: box-shadow 0.2s;
+  }
+  .search-box:focus-within { box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+  .search-box svg { width: 20px; height: 20px; color: #666; flex-shrink: 0; }
+  .search-input {
+    flex: 1; border: none; outline: none; font-size: 14px; font-family: inherit;
+    color: #333; background: transparent;
+  }
+  .search-input::placeholder { color: #999; }
+
+  .search-results {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    background: white; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    max-height: 320px; overflow-y: auto; display: none;
+  }
+  .search-results.show { display: block; }
+  .search-result {
+    padding: 12px 14px; cursor: pointer; border-bottom: 1px solid #f0f0f0;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .search-result:hover { background: #f5f5f5; }
+  .search-result:last-child { border-bottom: none; }
+  .sr-icon { width: 32px; height: 32px; background: #e8f0fe; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .sr-icon svg { width: 16px; height: 16px; color: #4285f4; }
+  .sr-info { flex: 1; overflow: hidden; }
+  .sr-name { font-size: 13px; font-weight: 500; color: #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sr-addr { font-size: 12px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Controls panel */
+  .controls {
+    position: absolute; top: 16px; right: 16px; z-index: 1000;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .ctrl-btn {
+    width: 40px; height: 40px; background: white; border: none; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s; color: #555;
+  }
+  .ctrl-btn:hover { background: #f5f5f5; color: #333; }
+  .ctrl-btn.active { background: #4285f4; color: white; }
+  .ctrl-btn svg { width: 20px; height: 20px; }
+
+  .zoom-ctrl {
+    position: absolute; bottom: 100px; right: 16px; z-index: 1000;
+    display: flex; flex-direction: column; gap: 1px;
+  }
+  .zoom-btn {
+    width: 40px; height: 40px; background: white; border: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; color: #555;
+  }
+  .zoom-btn:first-child { border-radius: 8px 8px 0 0; }
+  .zoom-btn:last-child { border-radius: 0 0 8px 8px; }
+  .zoom-btn:hover { background: #f5f5f5; color: #333; }
+
+  /* Layer selector */
+  .layers-panel {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: white; border-radius: 12px; padding: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    display: none; gap: 10px;
+  }
+  .layers-panel.show { display: flex; }
+  .layer-opt {
+    width: 80px; text-align: center; cursor: pointer;
+  }
+  .layer-thumb {
+    width: 80px; height: 80px; border-radius: 8px; overflow: hidden;
+    border: 2px solid transparent; margin-bottom: 6px;
+  }
+  .layer-opt.active .layer-thumb { border-color: #4285f4; }
+  .layer-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .layer-label { font-size: 11px; color: #555; font-weight: 500; }
+
+  /* Info panel */
+  .info-panel {
+    position: absolute; bottom: 24px; left: 16px; z-index: 1000;
+    background: white; border-radius: 12px; padding: 16px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    width: 300px; max-width: calc(100vw - 32px);
+    display: none;
+  }
+  .info-panel.show { display: block; }
+  .info-close {
+    position: absolute; top: 8px; right: 8px; width: 28px; height: 28px;
+    background: none; border: none; cursor: pointer; color: #666;
+    display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  }
+  .info-close:hover { background: #f0f0f0; }
+  .info-close svg { width: 16px; height: 16px; }
+  .info-name { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 4px; padding-right: 28px; }
+  .info-addr { font-size: 13px; color: #666; margin-bottom: 12px; }
+  .info-coords { font-size: 12px; color: #999; margin-bottom: 12px; }
+  .info-actions { display: flex; gap: 8px; }
+  .info-action {
+    flex: 1; padding: 8px; border-radius: 20px; border: 1px solid #dadce0;
+    background: white; cursor: pointer; font-size: 12px; font-weight: 500;
+    color: #4285f4; text-align: center; transition: all 0.2s;
+  }
+  .info-action:hover { background: #f5f8ff; }
+
+  /* Measure */
+  .measure-info {
+    position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    background: white; border-radius: 8px; padding: 10px 16px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15); display: none;
+    font-size: 13px; color: #333;
+  }
+  .measure-info.show { display: flex; align-items: center; gap: 8px; }
+  .measure-info svg { width: 16px; height: 16px; color: #4285f4; }
+
+  /* Street view button */
+  .pegman {
+    position: absolute; bottom: 100px; left: 16px; z-index: 1000;
+  }
+
+  /* Scale */
+  .scale-info {
+    position: absolute; bottom: 8px; left: 16px; z-index: 1000;
+    font-size: 11px; color: #666; background: rgba(255,255,255,0.8);
+    padding: 2px 6px; border-radius: 4px;
+  }
+
+  /* Loading */
+  .loading {
+    position: fixed; inset: 0; background: white; z-index: 9999;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  }
+  .loading.hide { display: none; }
+  .load-spinner {
+    width: 40px; height: 40px; border: 4px solid #e0e0e0;
+    border-top-color: #4285f4; border-radius: 50%; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Leaflet overrides */
+  .leaflet-control-zoom { display: none !important; }
+  .leaflet-control-attribution { font-size: 10px !important; background: rgba(255,255,255,0.8) !important; }
+  .custom-popup .leaflet-popup-content-wrapper { border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); }
+  .custom-popup .leaflet-popup-content { margin: 12px 16px; font-family: inherit; font-size: 13px; }
+  .popup-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; color: #333; }
+  .popup-addr { font-size: 12px; color: #666; }
+</style>
+</head>
+<body>
+
+<div class="loading" id="loading">
+  <div class="load-spinner"></div>
+  <div style="font-size:14px;color:#666">Loading map...</div>
+</div>
+
+<div id="map"></div>
+
+<!-- Search -->
+<div class="search-wrap">
+  <div class="search-box">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+    <input class="search-input" id="searchInput" placeholder="Search for a place..." oninput="searchPlace(this.value)" onkeydown="if(event.key==='Enter')searchPlace(this.value)">
+  </div>
+  <div class="search-results" id="searchResults"></div>
+</div>
+
+<!-- Controls -->
+<div class="controls">
+  <button class="ctrl-btn" onclick="goToLocation()" title="Your location">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94-3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 5H1v2h2.06A8.994 8.994 0 005.06 15H3v2h2.06A8.994 8.994 0 0011 19.94V22h2v-2.06A8.994 8.994 0 0020.94 17H23v-2h-2.06A8.994 8.994 0 0018.94 7H21V5h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+  </button>
+  <button class="ctrl-btn" onclick="toggleLayers()" title="Map type">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z"/></svg>
+  </button>
+  <button class="ctrl-btn" id="measureBtn" onclick="toggleMeasure()" title="Measure distance">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H3V8h2v4h2V8h2v4h2V8h2v4h2V8h2v4h2V8h2v4h2V8h2v8z"/></svg>
+  </button>
+  <button class="ctrl-btn" onclick="toggleFullscreen()" title="Fullscreen">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+  </button>
+</div>
+
+<!-- Zoom -->
+<div class="zoom-ctrl">
+  <button class="zoom-btn" onclick="map.zoomIn()">+</button>
+  <button class="zoom-btn" onclick="map.zoomOut()">−</button>
+</div>
+
+<!-- Layers -->
+<div class="layers-panel" id="layersPanel">
+  <div class="layer-opt active" onclick="setLayer('streets')">
+    <div class="layer-thumb" style="background:#e8eaed;display:flex;align-items:center;justify-content:center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="#666"><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V6l6 2.11V19z"/></svg>
+    </div>
+    <div class="layer-label">Map</div>
+  </div>
+  <div class="layer-opt" onclick="setLayer('satellite')">
+    <div class="layer-thumb" style="background:#1a237e;display:flex;align-items:center;justify-content:center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>
+    </div>
+    <div class="layer-label">Satellite</div>
+  </div>
+  <div class="layer-opt" onclick="setLayer('terrain')">
+    <div class="layer-thumb" style="background:#4caf50;display:flex;align-items:center;justify-content:center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M14 6l-3.75 5 2.85 3.8-1.6 1.2C9.81 13.75 7 10 7 10l-6 8h22L14 6z"/></svg>
+    </div>
+    <div class="layer-label">Terrain</div>
+  </div>
+  <div class="layer-opt" onclick="setLayer('dark')">
+    <div class="layer-thumb" style="background:#212121;display:flex;align-items:center;justify-content:center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M9 2c-1.05 0-2.05.16-3 .46 4.06 1.27 7 5.03 7 9.54 0 4.51-2.94 8.27-7 9.54.95.3 1.95.46 3 .46 5.52 0 10-4.48 10-10S14.52 2 9 2z"/></svg>
+    </div>
+    <div class="layer-label">Dark</div>
+  </div>
+</div>
+
+<!-- Info panel -->
+<div class="info-panel" id="infoPanel">
+  <button class="info-close" onclick="closeInfo()"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+  <div class="info-name" id="infoName"></div>
+  <div class="info-addr" id="infoAddr"></div>
+  <div class="info-coords" id="infoCoords"></div>
+  <div class="info-actions">
+    <button class="info-action" onclick="sharePlace()">Share</button>
+    <button class="info-action" onclick="getDirections()">Directions</button>
+    <button class="info-action" onclick="addMarker()">Save</button>
+  </div>
+</div>
+
+<!-- Measure -->
+<div class="measure-info" id="measureInfo">
+  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H3V8h2v4h2V8h2v4h2V8h2v4h2V8h2v4h2V8h2v4h2V8h2v8z"/></svg>
+  <span id="measureText">Click on the map to measure distance</span>
+  <button style="background:none;border:none;color:#4285f4;cursor:pointer;font-size:12px;margin-left:8px" onclick="clearMeasure()">Clear</button>
+</div>
+
+<script>
+// ===== MAP SETUP =====
+const tiles = {
+  streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors', maxZoom: 19, noWrap: true
+  }),
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: '© Esri', maxZoom: 19, noWrap: true
+  }),
+  terrain: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenTopoMap', maxZoom: 17, noWrap: true
+  }),
+  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© CartoDB', maxZoom: 19, noWrap: true
+  })
+};
+
+const map = L.map('map', {
+  center: [20, 0],
+  zoom: 3,
+  zoomControl: false,
+  layers: [tiles.streets],
+  worldCopyJump: true,
+  maxBounds: [[-90, -180], [90, 180]],
+  maxBoundsViscosity: 1.0
+});
+
+let currentLayer = 'streets';
+let markers = [];
+let measureMode = false;
+let measurePoints = [];
+let measureLine = null;
+let measureMarkers = [];
+let savedMarkers = JSON.parse(localStorage.getItem('map_markers') || '[]');
+let selectedLatLng = null;
+
+// Load saved markers
+savedMarkers.forEach(m => addSavedMarker(m.lat, m.lng, m.name));
+
+// Search debounce
+let searchTO;
+async function searchPlace(q) {
+  clearTimeout(searchTO);
+  const results = document.getElementById('searchResults');
+  if (!q.trim()) { results.classList.remove('show'); return; }
+
+  searchTO = setTimeout(async () => {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=8&addressdetails=1`);
+      const data = await res.json();
+      if (data.length === 0) {
+        results.innerHTML = '<div style="padding:16px;text-align:center;color:#666;font-size:13px">No results found</div>';
+        results.classList.add('show');
+        return;
+      }
+
+      results.innerHTML = data.map(d => {
+        const name = d.display_name.split(',')[0];
+        const addr = d.display_name.split(',').slice(1, 3).join(',');
+        const type = d.type.replace('_', ' ');
+        return `
+          <div class="search-result" onclick="goToPlace(${d.lat}, ${d.lon}, '${name.replace(/'/g, "\\'")}', '${d.display_name.replace(/'/g, "\\'")}')">
+            <div class="sr-icon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg></div>
+            <div class="sr-info"><div class="sr-name">${name}</div><div class="sr-addr">${addr}</div></div>
+          </div>
+        `;
+      }).join('');
+      results.classList.add('show');
+    } catch(e) {
+      results.innerHTML = '<div style="padding:16px;text-align:center;color:#666;font-size:13px">Search error</div>';
+      results.classList.add('show');
+    }
+  }, 300);
+}
+
+function goToPlace(lat, lng, name, fullAddr) {
+  map.flyTo([lat, lng], 15, { duration: 1.5 });
+  document.getElementById('searchResults').classList.remove('show');
+  document.getElementById('searchInput').value = name;
+
+  setTimeout(() => {
+    const popup = L.popup({ className: 'custom-popup' })
+      .setLatLng([lat, lng])
+      .setContent(`<div class="popup-title">${name}</div><div class="popup-addr">${fullAddr}</div>`)
+      .openOn(map);
+
+    L.marker([lat, lng]).addTo(map).bindPopup(popup.getContent(), { className: 'custom-popup' });
+    showInfo(name, fullAddr, lat, lng);
+  }, 1600);
+}
+
+// Location
+function goToLocation() {
+  if (!navigator.geolocation) { alert('Geolocation not supported'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const { latitude, longitude } = pos.coords;
+    map.flyTo([latitude, longitude], 15, { duration: 1.5 });
+    L.circleMarker([latitude, longitude], {
+      radius: 8, fillColor: '#4285f4', color: '#fff', weight: 2, fillOpacity: 1
+    }).addTo(map).bindPopup('You are here').openPopup();
+  }, () => alert('Could not get your location'));
+}
+
+// Layers
+function toggleLayers() {
+  document.getElementById('layersPanel').classList.toggle('show');
+}
+
+function setLayer(name) {
+  Object.values(tiles).forEach(t => map.removeLayer(t));
+  map.addLayer(tiles[name]);
+  currentLayer = name;
+  document.querySelectorAll('.layer-opt').forEach((el, i) => {
+    el.classList.toggle('active', ['streets', 'satellite', 'terrain', 'dark'][i] === name);
+  });
+  document.getElementById('layersPanel').classList.remove('show');
+}
+
+// Measure
+function toggleMeasure() {
+  measureMode = !measureMode;
+  document.getElementById('measureBtn').classList.toggle('active', measureMode);
+  document.getElementById('measureInfo').classList.toggle('show', measureMode);
+  if (!measureMode) clearMeasure();
+  map.getContainer().style.cursor = measureMode ? 'crosshair' : '';
+}
+
+function clearMeasure() {
+  measurePoints = [];
+  if (measureLine) { map.removeLayer(measureLine); measureLine = null; }
+  measureMarkers.forEach(m => map.removeLayer(m));
+  measureMarkers = [];
+  document.getElementById('measureText').textContent = 'Click on the map to measure distance';
+}
+
+// Click handler
+map.on('click', function(e) {
+  if (measureMode) {
+    measurePoints.push(e.latlng);
+    measureMarkers.push(L.circleMarker(e.latlng, { radius: 4, color: '#4285f4', fillColor: '#4285f4', fillOpacity: 1 }).addTo(map));
+
+    if (measurePoints.length >= 2) {
+      if (measureLine) map.removeLayer(measureLine);
+      measureLine = L.polyline(measurePoints, { color: '#4285f4', weight: 3, dashArray: '8, 8' }).addTo(map);
+
+      let total = 0;
+      for (let i = 1; i < measurePoints.length; i++) {
+        total += measurePoints[i - 1].distanceTo(measurePoints[i]);
+      }
+      const dist = total > 1000 ? (total / 1000).toFixed(2) + ' km' : Math.round(total) + ' m';
+      document.getElementById('measureText').textContent = `Distance: ${dist} (${measurePoints.length} points)`;
+    }
+    return;
+  }
+
+  selectedLatLng = e.latlng;
+  reverseGeocode(e.latlng.lat, e.latlng.lng);
+});
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1`);
+    const data = await res.json();
+    const name = data.display_name?.split(',')[0] || 'Unknown';
+    const fullAddr = data.display_name || '';
+    showInfo(name, fullAddr, lat, lng);
+  } catch(e) {
+    showInfo('Unknown location', `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lat, lng);
+  }
+}
+
+function showInfo(name, addr, lat, lng) {
+  document.getElementById('infoName').textContent = name;
+  document.getElementById('infoAddr').textContent = addr;
+  document.getElementById('infoCoords').textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  document.getElementById('infoPanel').classList.add('show');
+}
+
+function closeInfo() {
+  document.getElementById('infoPanel').classList.remove('show');
+}
+
+function sharePlace() {
+  const url = `https://www.openstreetmap.org/?mlat=${selectedLatLng?.lat || 0}&mlon=${selectedLatLng?.lng || 0}#map=15/${selectedLatLng?.lat || 0}/${selectedLatLng?.lng || 0}`;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url);
+    alert('Link copied to clipboard!');
+  } else {
+    prompt('Copy this link:', url);
+  }
+}
+
+function getDirections() {
+  if (!selectedLatLng) return;
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${selectedLatLng.lat},${selectedLatLng.lng}`, '_blank');
+}
+
+function addMarker() {
+  if (!selectedLatLng) return;
+  const name = prompt('Name this place:', 'My Place') || 'My Place';
+  addSavedMarker(selectedLatLng.lat, selectedLatLng.lng, name);
+  savedMarkers.push({ lat: selectedLatLng.lat, lng: selectedLatLng.lng, name });
+  localStorage.setItem('map_markers', JSON.stringify(savedMarkers));
+  alert('Place saved!');
+}
+
+function addSavedMarker(lat, lng, name) {
+  L.marker([lat, lng]).addTo(map)
+    .bindPopup(`<div class="popup-title">${name}</div><div class="popup-addr">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>`)
+    .openPopup();
+}
+
+// Fullscreen
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen();
+  } else {
+    document.exitFullscreen();
+  }
+}
+
+// Close search on outside click
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search-wrap')) {
+    document.getElementById('searchResults').classList.remove('show');
+  }
+  if (!e.target.closest('.controls') && !e.target.closest('.layers-panel')) {
+    document.getElementById('layersPanel').classList.remove('show');
+  }
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === '/') { e.preventDefault(); document.getElementById('searchInput').focus(); }
+  if (e.key === 'Escape') {
+    closeInfo();
+    if (measureMode) toggleMeasure();
+    document.getElementById('searchResults').classList.remove('show');
+    document.getElementById('layersPanel').classList.remove('show');
+  }
+});
+
+// Ready
+document.getElementById('loading').classList.add('hide');
+</script>
+</body>
+</html>
