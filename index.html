@@ -254,6 +254,12 @@
 </div>
 
 <script>
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
 // ===== MAP SETUP =====
 const tiles = {
   streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -309,17 +315,21 @@ async function searchPlace(q) {
         return;
       }
 
-      results.innerHTML = data.map(d => {
+      results.innerHTML = data.map((d, i) => {
         const name = d.display_name.split(',')[0];
         const addr = d.display_name.split(',').slice(1, 3).join(',');
         const type = d.type.replace('_', ' ');
         return `
-          <div class="search-result" onclick="goToPlace(${d.lat}, ${d.lon}, '${name.replace(/'/g, "\\'")}', '${d.display_name.replace(/'/g, "\\'")}')">
+          <div class="search-result" data-index="${i}">
             <div class="sr-icon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg></div>
-            <div class="sr-info"><div class="sr-name">${name}</div><div class="sr-addr">${addr}</div></div>
+            <div class="sr-info"><div class="sr-name">${escapeHtml(name)}</div><div class="sr-addr">${escapeHtml(addr)}</div></div>
           </div>
         `;
       }).join('');
+      results.querySelectorAll('.search-result').forEach(el => {
+        const d = data[el.dataset.index];
+        el.addEventListener('click', () => goToPlace(+d.lat, +d.lon, d.display_name.split(',')[0], d.display_name));
+      });
       results.classList.add('show');
     } catch(e) {
       results.innerHTML = '<div style="padding:16px;text-align:center;color:#666;font-size:13px">Search error</div>';
@@ -336,7 +346,7 @@ function goToPlace(lat, lng, name, fullAddr) {
   setTimeout(() => {
     const popup = L.popup({ className: 'custom-popup' })
       .setLatLng([lat, lng])
-      .setContent(`<div class="popup-title">${name}</div><div class="popup-addr">${fullAddr}</div>`)
+      .setContent(`<div class="popup-title">${escapeHtml(name)}</div><div class="popup-addr">${escapeHtml(fullAddr)}</div>`)
       .openOn(map);
 
     L.marker([lat, lng]).addTo(map).bindPopup(popup.getContent(), { className: 'custom-popup' });
@@ -461,7 +471,7 @@ function addMarker() {
 
 function addSavedMarker(lat, lng, name) {
   L.marker([lat, lng]).addTo(map)
-    .bindPopup(`<div class="popup-title">${name}</div><div class="popup-addr">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>`)
+    .bindPopup(`<div class="popup-title">${escapeHtml(name)}</div><div class="popup-addr">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>`)
     .openPopup();
 }
 
